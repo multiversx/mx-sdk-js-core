@@ -17,7 +17,7 @@ import { METACHAIN_ID } from "../core/constants";
 import { AccountAwaiter } from "./accountAwaiter";
 import { AccountOnNetwork, AccountStorage, AccountStorageEntry } from "./accounts";
 import { BlockOnNetwork } from "./blocks";
-import { defaultAxiosConfig, defaultPagination } from "./config";
+import { defaultAxiosConfig, defaultPagination, getPostRequestConfig } from "./config";
 import { BaseUserAgent } from "./constants";
 import { ContractQueryRequest } from "./contractQueryRequest";
 import { INetworkProvider, IPagination } from "./interface";
@@ -40,17 +40,10 @@ export class ApiNetworkProvider implements INetworkProvider {
 
     constructor(url: string, config?: NetworkProviderConfig) {
         this.url = url;
-        const proxyConfig = this.getProxyConfig(config);
         this.config = { ...defaultAxiosConfig, ...config };
-        this.backingProxyNetworkProvider = new ProxyNetworkProvider(url, proxyConfig);
+        this.backingProxyNetworkProvider = new ProxyNetworkProvider(url, config);
         this.axios = getAxios();
         extendUserAgentIfBackend(this.userAgentPrefix, this.config);
-    }
-
-    private getProxyConfig(config: NetworkProviderConfig | undefined) {
-        let proxyConfig = JSON.parse(JSON.stringify(config || {}));
-        proxyConfig = { ...defaultAxiosConfig, ...proxyConfig };
-        return proxyConfig;
     }
 
     async getNetworkConfig(): Promise<NetworkConfig> {
@@ -269,13 +262,7 @@ export class ApiNetworkProvider implements INetworkProvider {
         const url = `${this.url}/${resourceUrl}`;
 
         try {
-            const response = await this.axios.default.post(url, payload, {
-                ...this.config,
-                headers: {
-                    "Content-Type": "application/json",
-                    ...this.config.headers,
-                },
-            });
+            const response = await this.axios.default.post(url, payload, getPostRequestConfig(this.config));
             const responsePayload = response.data;
             return responsePayload;
         } catch (error: any) {

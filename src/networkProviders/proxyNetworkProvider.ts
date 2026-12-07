@@ -17,7 +17,7 @@ import { ESDT_CONTRACT_ADDRESS_HEX, METACHAIN_ID } from "../core/constants";
 import { AccountAwaiter } from "./accountAwaiter";
 import { AccountOnNetwork, AccountStorage, AccountStorageEntry, GuardianData } from "./accounts";
 import { BlockOnNetwork } from "./blocks";
-import { defaultAxiosConfig } from "./config";
+import { defaultAxiosConfig, getPostRequestConfig } from "./config";
 import { BaseUserAgent } from "./constants";
 import { ContractQueryRequest } from "./contractQueryRequest";
 import { INetworkProvider } from "./interface";
@@ -316,13 +316,7 @@ export class ProxyNetworkProvider implements INetworkProvider {
         const url = `${this.url}/${resourceUrl}`;
 
         try {
-            const response = await this.axios.default.post(url, payload, {
-                ...this.config,
-                headers: {
-                    "Content-Type": "application/json",
-                    ...this.config.headers,
-                },
-            });
+            const response = await this.axios.default.post(url, payload, getPostRequestConfig(this.config));
             const responsePayload = response.data.data;
             return responsePayload;
         } catch (error) {

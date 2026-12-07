@@ -17,7 +17,7 @@ import { METACHAIN_ID } from "../core/constants";
 import { AccountAwaiter } from "./accountAwaiter";
 import { AccountOnNetwork, AccountStorage, AccountStorageEntry } from "./accounts";
 import { BlockOnNetwork } from "./blocks";
-import { defaultAxiosConfig, defaultPagination, getPostRequestConfig } from "./config";
+import { createRequestConfigGetter, defaultPagination } from "./config";
 import { BaseUserAgent } from "./constants";
 import { ContractQueryRequest } from "./contractQueryRequest";
 import { INetworkProvider, IPagination } from "./interface";
@@ -28,22 +28,19 @@ import { ProxyNetworkProvider } from "./proxyNetworkProvider";
 import { AwaitingOptions, TransactionCostResponse } from "./resources";
 import { DefinitionOfFungibleTokenOnNetwork, DefinitionOfTokenCollectionOnNetwork } from "./tokenDefinitions";
 import { TokenAmountOnNetwork } from "./tokens";
-import { extendUserAgentIfBackend } from "./userAgent";
 
 // TODO: Find & remove duplicate code between "ProxyNetworkProvider" and "ApiNetworkProvider".
 export class ApiNetworkProvider implements INetworkProvider {
     private url: string;
-    private config: NetworkProviderConfig;
+    private getRequestConfig;
     private backingProxyNetworkProvider;
-    private userAgentPrefix = `${BaseUserAgent}/api`;
     private axios: any;
 
     constructor(url: string, config?: NetworkProviderConfig) {
         this.url = url;
-        this.config = { ...defaultAxiosConfig, ...config };
+        this.getRequestConfig = createRequestConfigGetter(`${BaseUserAgent}/api`, config);
         this.backingProxyNetworkProvider = new ProxyNetworkProvider(url, config);
         this.axios = getAxios();
-        extendUserAgentIfBackend(this.userAgentPrefix, this.config);
     }
 
     async getNetworkConfig(): Promise<NetworkConfig> {
@@ -251,7 +248,7 @@ export class ApiNetworkProvider implements INetworkProvider {
         const url = `${this.url}/${resourceUrl}`;
 
         try {
-            const response = await this.axios.default.get(url, this.config);
+            const response = await this.axios.default.get(url, this.getRequestConfig("get"));
             return response.data;
         } catch (error: any) {
             this.handleApiError(error, resourceUrl);
@@ -262,7 +259,7 @@ export class ApiNetworkProvider implements INetworkProvider {
         const url = `${this.url}/${resourceUrl}`;
 
         try {
-            const response = await this.axios.default.post(url, payload, getPostRequestConfig(this.config));
+            const response = await this.axios.default.post(url, payload, this.getRequestConfig("post"));
             const responsePayload = response.data;
             return responsePayload;
         } catch (error: any) {

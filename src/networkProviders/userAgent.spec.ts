@@ -38,6 +38,30 @@ describe("test user agent of network providers", function () {
             assert.equal((await getHeaders({ clientName: "test" })).get("User-Agent"), `multiversx-sdk/${name}/test`);
         });
 
+        it(`resolves shared request transforms for each ${name} request`, async function () {
+            const original = axios.defaults.transformRequest;
+            const bodies: unknown[] = [];
+            const adapter: AxiosAdapter = (request) => {
+                bodies.push(request.data);
+                return echoHeaders(request);
+            };
+            const config = { clientName: "test", adapter };
+            try {
+                axios.defaults.transformRequest = () => "first";
+                const provider = new Provider("https://example.invalid", config);
+                const custom = new Provider("https://example.invalid", { ...config, transformRequest: () => "custom" });
+                await provider.doPostGeneric("test", {});
+
+                axios.defaults.transformRequest = [() => "second", (data) => `${data}-transformed`];
+                await provider.doGetGeneric("test");
+                await provider.doPostGeneric("test", {});
+                await custom.doPostGeneric("test", {});
+                assert.deepEqual(bodies, ["first", "second-transformed", "second-transformed", "custom"]);
+            } finally {
+                axios.defaults.transformRequest = original;
+            }
+        });
+
         for (const value of [false, null]) {
             it(`omits the user agent when set to ${value} on ${name} requests`, async function () {
                 const raw = { "user-agent": value };

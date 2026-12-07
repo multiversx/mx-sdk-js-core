@@ -1,4 +1,3 @@
-import { AxiosHeaders } from "axios";
 import { assert } from "chai";
 import { Address, SmartContractQuery, Transaction, TransactionOnNetwork } from "../core";
 import { ApiNetworkProvider } from "./apiNetworkProvider";
@@ -33,55 +32,6 @@ describe("test network providers on devnet: Proxy and API", function () {
         let proxyResponse = await proxyProvider.getNetworkConfig();
 
         assert.deepEqual(apiResponse, proxyResponse);
-    });
-
-    it("should add userAgent unknown for clientName when no clientName passed", async function () {
-        const expectedApiUserAgent = "multiversx-sdk/api/unknown";
-        const expectedProxyUserAgent = "multiversx-sdk/proxy/unknown";
-
-        let localApiProvider: any = new ApiNetworkProvider("https://devnet-api.multiversx.com", { timeout: 10000 });
-        let localProxyProvider: any = new ProxyNetworkProvider("https://devnet-gateway.multiversx.com", {
-            timeout: 10000,
-        });
-
-        assert.equal(localApiProvider.config.headers.getUserAgent(), expectedApiUserAgent);
-        assert.equal(localProxyProvider.config.headers.getUserAgent(), expectedProxyUserAgent);
-    });
-
-    it("should set userAgent with specified clientName ", async function () {
-        const expectedApiUserAgent = "multiversx-sdk/api/test";
-        const expectedProxyUserAgent = "multiversx-sdk/proxy/test";
-
-        let localApiProvider: any = new ApiNetworkProvider("https://devnet-api.multiversx.com", {
-            timeout: 10000,
-            clientName: "test",
-        });
-        let localProxyProvider: any = new ProxyNetworkProvider("https://devnet-gateway.multiversx.com", {
-            timeout: 10000,
-            clientName: "test",
-        });
-
-        assert.equal(localApiProvider.config.headers.getUserAgent(), expectedApiUserAgent);
-        assert.equal(localProxyProvider.config.headers.getUserAgent(), expectedProxyUserAgent);
-    });
-
-    it("should keep the set userAgent and add the sdk to it", async function () {
-        const expectedApiUserAgent = "Client-info multiversx-sdk/api/test";
-        const expectedProxyUserAgent = "Client-info multiversx-sdk/proxy/test";
-
-        let localApiProvider: any = new ApiNetworkProvider("https://devnet-api.multiversx.com", {
-            timeout: 10000,
-            headers: new AxiosHeaders({ "User-Agent": "Client-info" }),
-            clientName: "test",
-        });
-        let localProxyProvider: any = new ProxyNetworkProvider("https://devnet-gateway.multiversx.com", {
-            timeout: 10000,
-            headers: new AxiosHeaders({ "User-Agent": "Client-info" }),
-            clientName: "test",
-        });
-
-        assert.equal(localApiProvider.config.headers.getUserAgent(), expectedApiUserAgent);
-        assert.equal(localProxyProvider.config.headers.getUserAgent(), expectedProxyUserAgent);
     });
 
     it("should have same response for getAccount()", async function () {

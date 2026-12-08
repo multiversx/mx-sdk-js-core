@@ -167,7 +167,7 @@ This functionality is not yet available through the entrypoint, but we recommend
 The entrypoint exposes a few ways to directly interact with the network, such as:
 
 - `recallAccountNonce(address: Address): Promise<bigint>;`
-- `sendTransactions(transactions: Transaction[]): Promise<[number, string[]]>;`
+- `sendTransactions(transactions: Transaction[]): Promise<[number, (string | null)[]]>;`
 - `sendTransaction(transaction: Transaction): Promise<string>;`
 - `getTransaction(txHash: string): Promise<TransactionOnNetwork>;`
 - `awaitCompletedTransaction(txHash: string): Promise<TransactionOnNetwork>;`

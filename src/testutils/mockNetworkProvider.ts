@@ -109,7 +109,7 @@ export class MockNetworkProvider implements INetworkProvider {
     getNonFungibleTokensOfAccount(_address: Address, _pagination?: IPagination): Promise<TokenAmountOnNetwork[]> {
         throw new Error("Method not implemented.");
     }
-    sendTransactions(_txs: Transaction[]): Promise<[number, string[]]> {
+    sendTransactions(_txs: Transaction[]): Promise<[number, (string | null)[]]> {
         throw new Error("Method not implemented.");
     }
     getDefinitionOfFungibleToken(_tokenIdentifier: string): Promise<DefinitionOfFungibleTokenOnNetwork> {

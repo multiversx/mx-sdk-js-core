@@ -71,7 +71,7 @@ export interface INetworkProvider {
     /**
      * Broadcasts a list of already-signed transactions.
      */
-    sendTransactions(txs: Transaction[]): Promise<[number, string[]]>;
+    sendTransactions(txs: Transaction[]): Promise<[number, (string | null)[]]>;
 
     /**
      * Fetches the state of a transaction.

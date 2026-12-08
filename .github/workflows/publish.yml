@@ -15,17 +15,19 @@ jobs:
         with:
           node-version: 26
           registry-url: https://registry.npmjs.org/
-      
+
+      - name: Install dependencies & test
+        run: |
+          npm ci
+          npm test
+
       - name: Create release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           RELEASE_TAG=v$(node -p "require('./package.json').version")
           gh release create $RELEASE_TAG --target=$GITHUB_SHA --title="$RELEASE_TAG" --generate-notes
-      
-      - run: npm ci
-      - run: npm test
-      
+
       - name: Publish to npmjs
         env:
           NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}

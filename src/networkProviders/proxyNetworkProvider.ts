@@ -160,7 +160,7 @@ export class ProxyNetworkProvider implements INetworkProvider {
         return TransactionCostResponse.fromHttpResponse(response);
     }
 
-    async sendTransactions(txs: Transaction[]): Promise<[number, string[]]> {
+    async sendTransactions(txs: Transaction[]): Promise<[number, (string | null)[]]> {
         const data = txs.map((tx) => prepareTransactionForBroadcasting(tx));
 
         const response = await this.doPostGeneric("transaction/send-multiple", data);

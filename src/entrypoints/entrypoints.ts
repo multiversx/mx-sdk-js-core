@@ -117,7 +117,7 @@ export class NetworkEntrypoint {
      * Function of the network provider, promoted to the entrypoint.
      * @param transactions
      */
-    sendTransactions(transactions: Transaction[]): Promise<[number, string[]]> {
+    sendTransactions(transactions: Transaction[]): Promise<[number, (string | null)[]]> {
         return this.networkProvider.sendTransactions(transactions);
     }
 

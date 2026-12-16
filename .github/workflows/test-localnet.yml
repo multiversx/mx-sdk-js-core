@@ -42,7 +42,10 @@ jobs:
       # Step 4: Install mxpy (MultiversX Python SDK)
       - name: Install mxpy (MultiversX SDK)
         run: |
-          pipx install multiversx-sdk-cli --force
+          export PIPX_HOME="$HOME/.local/share/pipx"
+          export PIPX_BIN_DIR="$HOME/.local/bin"
+          pipx install mxpy
+          mxpy --version
 
       # Step 5: Set up MultiversX localnet using mxpy
       - name: Set up MultiversX localnet

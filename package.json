@@ -39,8 +39,9 @@
     "prepare": "npm run compile"
   },
   "dependencies": {
+    "@noble/curves": "1.9.7",
     "@noble/ed25519": "1.7.3",
-    "@noble/hashes": "1.3.0",
+    "@noble/hashes": "1.8.0",
     "bech32": "1.1.4",
     "blake2b": "2.1.3",
     "buffer": "6.0.3",
@@ -52,6 +53,7 @@
     "tweetnacl": "1.0.3"
   },
   "devDependencies": {
+    "@multiversx/sdk-bls-wasm": "0.3.6",
     "@types/assert": "1.4.6",
     "@types/chai": "4.2.11",
     "@types/ed2curve": "0.2.2",
@@ -61,7 +63,7 @@
     "assert": "2.0.0",
     "browserify": "17.0.0",
     "chai": "4.2.0",
-    "eslint": "10.14.0",
+    "eslint": "10.15.0",
     "eslint-config-prettier": "10.1.8",
     "globals": "17.14.0",
     "mocha": "12.0.3",
@@ -70,14 +72,13 @@
     "tsx": "4.23.15",
     "typedoc": "0.28.20",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.72.2"
+    "typescript-eslint": "8.74.0"
   },
   "peerDependencies": {
     "bignumber.js": "^9.0.1",
     "protobufjs": "^7.6.5"
   },
   "optionalDependencies": {
-    "@multiversx/sdk-bls-wasm": "0.3.6",
     "axios": "^1.20.0",
     "bip39": "3.1.0"
   }

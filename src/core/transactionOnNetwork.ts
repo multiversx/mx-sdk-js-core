@@ -1,10 +1,14 @@
 import { SmartContractResult } from "../transactionsOutcomeParsers";
+import { AccountAuthentication, fromPlainAuthentication, requireAccountSignatures } from "./accountAuthentication";
 import { Address } from "./address";
 import { Transaction } from "./transaction";
 import { TransactionLogs } from "./transactionLogs";
 import { TransactionStatus } from "./transactionStatus";
 
 export function prepareTransactionForBroadcasting(transaction: Transaction): any {
+    if (transaction.authentication) {
+        return transaction.toSendable();
+    }
     return {
         nonce: Number(transaction.nonce),
         value: transaction.value.toString(),
@@ -55,6 +59,7 @@ export class TransactionOnNetwork {
     data: Buffer = Buffer.from([]);
     version: number = 0;
     options: number = 0;
+    authentication?: AccountAuthentication;
     signature: Uint8Array = new Uint8Array();
     status: TransactionStatus = TransactionStatus.createUnknown();
     timestamp: number = 0;
@@ -124,6 +129,7 @@ export class TransactionOnNetwork {
         result.gasLimit = BigInt(originalTx.gasLimit) || 0n;
         result.function = "";
         result.data = originalTx.data ? Buffer.from(originalTx.data) : Buffer.from("");
+        result.authentication = originalTx.authentication;
         result.version = originalTx.version || 1;
         result.options = originalTx.options || 0;
         result.timestamp = 0;
@@ -160,6 +166,10 @@ export class TransactionOnNetwork {
         let result = new TransactionOnNetwork();
         result.hash = txHash;
         result.type = response.type || "";
+        if (response.authentication) {
+            result.authentication = fromPlainAuthentication(response.authentication);
+            requireAccountSignatures(result.authentication);
+        }
         result.nonce = BigInt(response.nonce || 0);
         result.round = BigInt(response.round || 0);
         result.epoch = response.epoch || 0;

@@ -27,4 +27,17 @@ message Transaction {
 	bytes    GuardianSignature             = 15;
 	bytes    Relayer                       = 16;
 	bytes    RelayerSignature              = 17;
+    AccountAuthentication Authentication = 18;
+}
+
+message AccountAuthentication {
+    uint32 formatVersion = 1;
+    uint64 policyVersion = 2;
+    uint32 schemeID = 3;
+    bytes publicKey = 4;
+    bytes signature = 5;
+    uint32 operation = 6;
+    uint32 requestedSchemeID = 7;
+    bytes requestedPublicKey = 8;
+    bytes possessionSignature = 9;
 }

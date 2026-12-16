@@ -1,5 +1,6 @@
 import BigNumber from "bignumber.js";
 import { bigIntToBuffer } from "../abi/codec/utils";
+import { validateAccountAuthentication } from "../core/accountAuthentication";
 import { Address } from "../core/address";
 import { TRANSACTION_OPTIONS_DEFAULT, TRANSACTION_OPTIONS_TX_GUARDED } from "../core/constants";
 import * as errors from "../core/errors";
@@ -14,19 +15,26 @@ export class ProtoSerializer {
     /**
      * Serializes a Transaction object to a Buffer. Handles low-level conversion logic and field-mappings as well.
      */
-    serializeTransaction(transaction: Transaction): Buffer {
+    serializeTransaction(transaction: Transaction, options?: { omitAuthenticationSignatures?: boolean }): Buffer {
         const proto = require("./compiled").proto;
 
         const protoTransaction = this.convertToProtoMessage(transaction);
+        const auth = protoTransaction.Authentication;
+        if (auth && options?.omitAuthenticationSignatures) {
+            delete auth.signature;
+            delete auth.possessionSignature;
+        }
         const encoded = proto.Transaction.encode(protoTransaction).finish();
-        const buffer = Buffer.from(encoded);
-
-        return buffer;
+        if (auth && encoded.length > 128 * 1024) {
+            throw new errors.ErrInvalidArgument("Authenticated transaction exceeds 128 KiB");
+        }
+        return Buffer.from(encoded);
     }
 
     private convertToProtoMessage(transaction: Transaction) {
         const proto = require("./compiled").proto;
 
+        const auth = validateAccountAuthentication(transaction);
         const receiverPubkey = transaction.receiver.getPublicKey();
         const senderPubkey = transaction.sender.getPublicKey();
 
@@ -42,12 +50,24 @@ export class ProtoSerializer {
             SndUserName: transaction.senderUsername
                 ? Buffer.from(transaction.senderUsername).toString("base64")
                 : undefined,
-            GasPrice: Number(transaction.gasPrice),
-            GasLimit: Number(transaction.gasLimit),
+            GasPrice: auth && !transaction.gasPrice ? undefined : Number(transaction.gasPrice),
+            GasLimit: auth && !transaction.gasLimit ? undefined : Number(transaction.gasLimit),
             Data: transaction.data.length == 0 ? null : transaction.data,
             ChainID: Buffer.from(transaction.chainID),
             Version: transaction.version,
-            Signature: transaction.signature,
+            Signature: auth ? undefined : transaction.signature,
+            // protobufjs encodes explicit defaults, while the Go marshaler omits them.
+            Authentication: auth && {
+                formatVersion: auth.formatVersion,
+                policyVersion: auth.policyVersion || undefined,
+                schemeID: auth.schemeID,
+                publicKey: auth.publicKey,
+                signature: auth.signature?.length ? auth.signature : undefined,
+                operation: auth.operation,
+                requestedSchemeID: auth.requestedSchemeID || undefined,
+                requestedPublicKey: auth.requestedPublicKey?.length ? auth.requestedPublicKey : undefined,
+                possessionSignature: auth.possessionSignature?.length ? auth.possessionSignature : undefined,
+            },
         });
 
         if (transaction.options !== TRANSACTION_OPTIONS_DEFAULT) {

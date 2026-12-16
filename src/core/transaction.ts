@@ -1,5 +1,14 @@
+import {
+    AccountAuthentication,
+    checkAuthenticatedTransactionFields,
+    fromPlainAuthentication,
+    requireAccountSignatures,
+    toPlainAuthentication,
+    validateAccountAuthentication,
+} from "./accountAuthentication";
 import { Address } from "./address";
 import { TRANSACTION_MIN_GAS_PRICE, TRANSACTION_OPTIONS_DEFAULT, TRANSACTION_VERSION_DEFAULT } from "./constants";
+import { ErrInvalidArgument } from "./errors";
 import { IPlainTransactionObject } from "./interfaces";
 import { TransactionComputer } from "./transactionComputer";
 
@@ -83,6 +92,9 @@ export class Transaction {
      */
     public signature: Uint8Array;
 
+    /** Version 3 account authentication replaces the legacy top-level signature. */
+    public authentication?: AccountAuthentication;
+
     /**
      * The signature of the guardian.
      */
@@ -112,6 +124,7 @@ export class Transaction {
         guardian?: Address;
         relayer?: Address;
         signature?: Uint8Array;
+        authentication?: AccountAuthentication;
         guardianSignature?: Uint8Array;
         relayerSignature?: Uint8Array;
     }) {
@@ -130,6 +143,9 @@ export class Transaction {
         this.guardian = options.guardian ?? Address.empty();
         this.relayer = options.relayer ? options.relayer : Address.empty();
 
+        if (options.authentication !== undefined) {
+            this.authentication = options.authentication;
+        }
         this.signature = options.signature || Buffer.from([]);
         this.guardianSignature = options.guardianSignature || Buffer.from([]);
         this.relayerSignature = options.relayerSignature || Buffer.from([]);
@@ -147,9 +163,9 @@ export class Transaction {
 
     /**
      * Converts the transaction object into a ready-to-serialize, plain JavaScript object.
-     * This function is called internally within the signing procedure.
      */
     toPlainObject(): IPlainTransactionObject {
+        const auth = validateAccountAuthentication(this);
         const plainObject = {
             nonce: Number(this.nonce),
             value: this.value.toString(),
@@ -168,6 +184,7 @@ export class Transaction {
             signature: this.toHexOrUndefined(this.signature),
             guardianSignature: this.toHexOrUndefined(this.guardianSignature),
             relayerSignature: this.toHexOrUndefined(this.relayerSignature),
+            ...(auth && { authentication: toPlainAuthentication(auth) }),
         };
 
         return plainObject;
@@ -179,7 +196,18 @@ export class Transaction {
      * @param plainObjectTransaction Raw data of a transaction, usually obtained by calling toPlainObject()
      */
     static newFromPlainObject(plainObjectTransaction: IPlainTransactionObject): Transaction {
+        const auth = plainObjectTransaction.authentication;
+        // Reject mixed fields before permissive hex decoding can turn malformed signatures into empty bytes.
+        if (
+            auth &&
+            (plainObjectTransaction.signature ||
+                plainObjectTransaction.guardianSignature ||
+                plainObjectTransaction.relayerSignature)
+        ) {
+            throw new ErrInvalidArgument("Unexpected legacy signature on authenticated transaction");
+        }
         const transaction = new Transaction({
+            authentication: auth === undefined ? undefined : fromPlainAuthentication(auth),
             nonce: BigInt(plainObjectTransaction.nonce),
             value: BigInt(plainObjectTransaction.value || ""),
             receiver: Address.newFromBech32(plainObjectTransaction.receiver),
@@ -203,6 +231,9 @@ export class Transaction {
             relayerSignature: Buffer.from(plainObjectTransaction.relayerSignature || "", "hex"),
         });
 
+        if (transaction.authentication) {
+            checkAuthenticatedTransactionFields(transaction);
+        }
         return transaction;
     }
 
@@ -211,6 +242,9 @@ export class Transaction {
      * Called internally by the network provider.
      */
     toSendable(): any {
+        if (this.authentication) {
+            requireAccountSignatures(this.authentication);
+        }
         return this.toPlainObject();
     }
 

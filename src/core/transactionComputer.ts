@@ -1,5 +1,6 @@
 import BigNumber from "bignumber.js";
 import { ProtoSerializer } from "../proto";
+import { accountSigningData } from "./accountAuthentication";
 import { Address } from "./address";
 import {
     MIN_TRANSACTION_VERSION_THAT_SUPPORTS_OPTIONS,
@@ -78,6 +79,18 @@ export class TransactionComputer {
         return createKeccakHash("keccak256").update(signable).digest();
     }
 
+    /** Computes the two role-specific messages from the same unsigned protobuf intent. */
+    computeAccountAuthenticationSigningData(transaction: Transaction) {
+        const auth = transaction.authentication;
+        if (!auth) {
+            throw new errors.ErrBadUsage("Missing account authentication");
+        }
+        const unsigned = new ProtoSerializer().serializeTransaction(transaction, {
+            omitAuthenticationSignatures: true,
+        });
+        return accountSigningData(auth, unsigned);
+    }
+
     computeTransactionHash(transaction: Transaction): string {
         const serializer = new ProtoSerializer();
         const buffer = serializer.serializeTransaction(transaction);
@@ -130,6 +143,9 @@ export class TransactionComputer {
     }
 
     private toPlainObject(transaction: Transaction, withSignature?: boolean) {
+        if (transaction.authentication) {
+            throw new errors.ErrBadUsage("Use computeAccountAuthenticationSigningData for authenticated transactions");
+        }
         let obj: any = {
             nonce: Number(transaction.nonce),
             value: transaction.value.toString(),

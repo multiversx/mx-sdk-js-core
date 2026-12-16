@@ -1,3 +1,4 @@
+import type { PlainAccountAuthentication } from "./accountAuthentication";
 import { Address, Message, Transaction, TransactionOnNetwork } from ".";
 
 export interface IAccount {
@@ -32,6 +33,7 @@ export interface IPlainTransactionObject {
     chainID: string;
     version: number;
     options?: number;
+    authentication?: PlainAccountAuthentication;
     signature?: string;
     guardianSignature?: string;
     relayerSignature?: string;

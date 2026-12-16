@@ -1,5 +1,11 @@
 require("./globals");
 
+export {
+    AccountAuthentication,
+    AccountOperation,
+    PlainAccountAuthentication,
+    computeAccountKeyCommitment,
+} from "./accountAuthentication";
 export * from "./address";
 export * from "./asyncTimer";
 export * from "./baseController";

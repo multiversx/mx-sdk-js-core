@@ -49,7 +49,6 @@
     "ed2curve": "0.3.0",
     "json-bigint": "1.0.0",
     "keccak": "3.0.2",
-    "scryptsy": "2.1.0",
     "tweetnacl": "1.0.3"
   },
   "devDependencies": {
@@ -59,7 +58,6 @@
     "@types/ed2curve": "0.2.2",
     "@types/mocha": "10.0.10",
     "@types/node": "22.20.5",
-    "@types/scryptsy": "2.0.0",
     "assert": "2.0.0",
     "browserify": "17.0.0",
     "chai": "4.2.0",

@@ -2,7 +2,11 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { equalBytes } from "@noble/curves/utils.js";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { accountSigningMessage, computeAccountKeyCommitment } from "../core/accountAuthentication";
+import {
+    accountSigningMessage,
+    computeAccountKeyCommitment,
+    ED25519_APPROVAL_SCHEME_ID,
+} from "../core/accountAuthentication";
 import { Address } from "../core/address";
 import { ErrInvalidArgument } from "../core/errors";
 import { isUint8Array } from "./assertions";
@@ -43,7 +47,7 @@ function matchesRole(message: Uint8Array, schemeID: number, role: 1 | 2): boolea
 
 /** The existing Ed25519 identity approves registration during the preparation window. */
 export class Ed25519ApprovalKeyPair implements AccountKeyPair {
-    readonly schemeID = 0xffff0001;
+    readonly schemeID = ED25519_APPROVAL_SCHEME_ID;
     readonly #key: UserSecretKey;
     readonly #publicKey: Uint8Array;
 
@@ -111,11 +115,14 @@ export class Secp256k1TestKeyPair implements AccountKeyPair {
     }
 
     verify(message: Uint8Array, signature: Uint8Array) {
-        return (
-            this.accepts(message) &&
-            isUint8Array(signature) &&
-            signature.length === 64 &&
-            secp256k1.verify(signature, sha256(message), this.#publicKey, { lowS: true, format: "compact" })
-        );
+        if (!this.accepts(message) || !isUint8Array(signature) || signature.length !== 64) {
+            return false;
+        }
+        try {
+            return secp256k1.verify(signature, sha256(message), this.#publicKey, { lowS: true, format: "compact" });
+        } catch {
+            // Noble throws when a compact signature contains an out-of-range scalar.
+            return false;
+        }
     }
 }

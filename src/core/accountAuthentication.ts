@@ -3,6 +3,8 @@ import { Address } from "./address";
 import { ErrInvalidArgument } from "./errors";
 import type { Transaction } from "./transaction";
 
+export const ED25519_APPROVAL_SCHEME_ID = 0xffff0001;
+
 export enum AccountOperation {
     Normal = 1,
     Update = 2,

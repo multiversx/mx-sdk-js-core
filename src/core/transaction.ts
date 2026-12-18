@@ -3,7 +3,6 @@ import {
     checkAuthenticatedTransactionFields,
     decodeAuthenticationHex,
     fromPlainAuthentication,
-    requireAccountSignatures,
     toPlainAuthentication,
     validateAccountAuthentication,
 } from "./accountAuthentication";
@@ -243,14 +242,8 @@ export class Transaction {
         return transaction;
     }
 
-    /**
-     * Converts a transaction to a ready-to-broadcast object.
-     * Called internally by the network provider.
-     */
+    /** Serializes a transaction, including unsigned or partially signed transactions. */
     toSendable(): any {
-        if (this.authentication) {
-            requireAccountSignatures(this.authentication, this.signature);
-        }
         return this.toPlainObject();
     }
 

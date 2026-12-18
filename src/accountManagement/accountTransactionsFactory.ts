@@ -1,9 +1,14 @@
-import { IGasLimitEstimator } from "../core";
+import { ErrInvalidArgument, IGasLimitEstimator } from "../core";
+import {
+    AccountOperation,
+    ED25519_APPROVAL_SCHEME_ID,
+    validateAccountAuthentication,
+} from "../core/accountAuthentication";
 import { Address } from "../core/address";
 import { BaseFactory } from "../core/baseFactory";
 import { TRANSACTION_OPTIONS_TX_GUARDED } from "../core/constants";
 import { Transaction } from "../core/transaction";
-import { SaveKeyValueInput, SetGuardianInput } from "./resources";
+import { RegisterKeyInput, SaveKeyValueInput, SetGuardianInput } from "./resources";
 
 interface IConfig {
     chainID: string;
@@ -23,6 +28,44 @@ export class AccountTransactionsFactory extends BaseFactory {
     constructor(options: { config: IConfig; gasLimitEstimator?: IGasLimitEstimator }) {
         super({ config: options.config, gasLimitEstimator: options.gasLimitEstimator });
         this.config = options.config;
+    }
+
+    /** Builds an unsigned key update during the Ed25519 registration window. */
+    async createTransactionForRegisteringKey(sender: Address, options: RegisterKeyInput): Promise<Transaction> {
+        const { newKey, policyVersion = 0n, gasLimit, gasPrice } = options;
+        if (
+            sender.isSmartContract() ||
+            ("guardian" in options && options.guardian) ||
+            ("relayer" in options && options.relayer)
+        ) {
+            throw new ErrInvalidArgument("Key registration does not support contracts, guardians or relayers");
+        }
+        if (newKey.schemeID === ED25519_APPROVAL_SCHEME_ID) {
+            throw new ErrInvalidArgument("Ed25519 is reserved for registration approval");
+        }
+        if (!gasLimit || gasLimit < 0n || (gasPrice !== undefined && gasPrice <= 0n)) {
+            throw new ErrInvalidArgument("Key registration requires a positive gas limit and gas price");
+        }
+
+        const transaction = new Transaction({
+            sender,
+            receiver: sender,
+            chainID: this.config.chainID,
+            version: 3,
+            gasLimit,
+            gasPrice,
+            authentication: {
+                formatVersion: 1,
+                policyVersion,
+                operation: AccountOperation.Update,
+                schemeID: ED25519_APPROVAL_SCHEME_ID,
+                publicKey: sender.getPublicKey(),
+                requestedSchemeID: newKey.schemeID,
+                requestedPublicKey: newKey.publicKey,
+            },
+        });
+        validateAccountAuthentication(transaction);
+        return transaction;
     }
 
     async createTransactionForSavingKeyValue(sender: Address, options: SaveKeyValueInput): Promise<Transaction> {

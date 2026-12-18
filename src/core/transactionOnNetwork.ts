@@ -12,6 +12,7 @@ import { TransactionStatus } from "./transactionStatus";
 
 export function prepareTransactionForBroadcasting(transaction: Transaction): any {
     if (transaction.authentication) {
+        requireAccountSignatures(transaction.authentication, transaction.signature);
         return transaction.toSendable();
     }
     return {

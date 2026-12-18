@@ -274,7 +274,8 @@ describe("account authentication v1", () => {
         assert.throws(() => computer.computeBytesForVerifying(tx), /computeAccountAuthenticationSigningData/);
         assert.throws(() => prepareTransactionForBroadcasting(tx), /approval/);
         tx.signature = Uint8Array.of(1);
-        assert.throws(() => tx.toSendable(), /possession/);
+        assert.deepEqual(tx.toSendable(), tx.toPlainObject());
+        assert.throws(() => prepareTransactionForBroadcasting(tx), /possession/);
     });
 
     it("restores unsigned updates and rechecks mutable fields before broadcast", () => {

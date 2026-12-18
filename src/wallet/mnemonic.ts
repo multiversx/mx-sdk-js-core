@@ -1,5 +1,8 @@
+import { HDKey } from "@scure/bip32";
 import { derivePath } from "ed25519-hd-key";
+import { Address } from "../core/address";
 import { ErrBadMnemonicEntropy, ErrInvalidArgument, ErrWrongMnemonic } from "../core/errors";
+import { Ed25519ApprovalKeyPair, Secp256k1TestKeyPair } from "./accountSigning";
 import { UserSecretKey } from "./userKeys";
 
 const MNEMONIC_STRENGTH = 256;
@@ -59,20 +62,39 @@ export class Mnemonic {
         }
     }
 
-    deriveKey(addressIndex: number = 0, password: string = ""): UserSecretKey {
+    private getDerivationPath(addressIndex: number): string {
         // The index is hardened (index + 2^31) and serialized on 32 bits, so it must be lower than 2^31.
         // Also, it must be a number: e.g. the string "0'/1" would be inserted as such in the derivation path (adding a level).
         if (!Number.isSafeInteger(addressIndex) || addressIndex < 0 || addressIndex >= HARDENED_OFFSET) {
             const type = typeof addressIndex === "number" ? "" : ` (${typeof addressIndex})`;
             throw new ErrInvalidArgument(`invalid address index: ${String(addressIndex)}${type}`);
         }
+        return `${BIP44_DERIVATION_PREFIX}/${addressIndex}'`;
+    }
 
+    deriveKey(addressIndex: number = 0, password: string = ""): UserSecretKey {
+        const path = this.getDerivationPath(addressIndex);
         loadBip39();
-        let seed = bip39.mnemonicToSeedSync(this.text, password);
-        let derivationPath = `${BIP44_DERIVATION_PREFIX}/${addressIndex}'`;
-        let derivationResult = derivePath(derivationPath, seed.toString("hex"));
-        let key = derivationResult.key;
-        return new UserSecretKey(key);
+        const seed: Buffer = bip39.mnemonicToSeedSync(this.text, password);
+        try {
+            return deriveEd25519Key(seed, path);
+        } finally {
+            seed.fill(0);
+        }
+    }
+
+    /** Derive both accountcryptotest keys at the same path using curve-specific master keys. */
+    deriveAccountKeys(addressIndex: number = 0, password: string = "") {
+        const path = this.getDerivationPath(addressIndex);
+        loadBip39();
+        const seed: Buffer = bip39.mnemonicToSeedSync(this.text, password);
+        try {
+            const ed25519 = new Ed25519ApprovalKeyPair(deriveEd25519Key(seed, path));
+            const secp256k1 = deriveSecp256k1TestKey(seed, path);
+            return { address: new Address(ed25519.publicKey), ed25519, secp256k1 };
+        } finally {
+            seed.fill(0);
+        }
     }
 
     getWords(): string[] {
@@ -87,5 +109,24 @@ export class Mnemonic {
 
     toString(): string {
         return this.text;
+    }
+}
+
+function deriveEd25519Key(seed: Buffer, path: string): UserSecretKey {
+    return new UserSecretKey(derivePath(path, seed.toString("hex")).key);
+}
+
+function deriveSecp256k1TestKey(seed: Buffer, path: string): Secp256k1TestKeyPair {
+    const master = HDKey.fromMasterSeed(seed);
+    let child: HDKey | undefined;
+    try {
+        child = master.derive(path);
+        if (!child.privateKey) {
+            throw new ErrInvalidArgument("Missing derived secp256k1 private key");
+        }
+        return new Secp256k1TestKeyPair(child.privateKey);
+    } finally {
+        child?.wipePrivateData();
+        master.wipePrivateData();
     }
 }

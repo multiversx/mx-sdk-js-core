@@ -130,6 +130,17 @@ export class ProxyNetworkProvider implements INetworkProvider {
     }
 
     async estimateTransactionCost(tx: Transaction): Promise<TransactionCostResponse> {
+        const prepared = tx.authentication ? tx : await this.prepareLegacyTransactionForCost(tx);
+        const transaction = prepareTransactionForBroadcasting(prepared);
+        const response = await this.doPostGeneric("transaction/cost", transaction);
+        const returnMessage: string = response.returnMessage;
+        if (returnMessage) {
+            throw new ErrEstimateTransactionCost(returnMessage);
+        }
+        return TransactionCostResponse.fromHttpResponse(response);
+    }
+
+    private async prepareLegacyTransactionForCost(tx: Transaction): Promise<Transaction> {
         const copiedTx = Transaction.newFromPlainObject(tx.toPlainObject());
 
         // we set gas_limit to 0 for the /cost endpoint which is not really working as expected if gas_limit is set
@@ -151,13 +162,7 @@ export class ProxyNetworkProvider implements INetworkProvider {
             copiedTx.relayerSignature = new Uint8Array(64);
         }
 
-        const transaction = prepareTransactionForBroadcasting(copiedTx);
-        const response = await this.doPostGeneric("transaction/cost", transaction);
-        const returnMessage: string = response.returnMessage;
-        if (returnMessage) {
-            throw new ErrEstimateTransactionCost(returnMessage);
-        }
-        return TransactionCostResponse.fromHttpResponse(response);
+        return copiedTx;
     }
 
     async sendTransactions(txs: Transaction[]): Promise<[number, (string | null)[]]> {

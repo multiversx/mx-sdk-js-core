@@ -1,6 +1,7 @@
 import {
     AccountAuthentication,
     checkAuthenticatedTransactionFields,
+    decodeAuthenticationHex,
     fromPlainAuthentication,
     requireAccountSignatures,
     toPlainAuthentication,
@@ -92,7 +93,7 @@ export class Transaction {
      */
     public signature: Uint8Array;
 
-    /** Version 3 account authentication replaces the legacy top-level signature. */
+    /** Version 3 account authentication describes how to verify the top-level signature. */
     public authentication?: AccountAuthentication;
 
     /**
@@ -166,6 +167,9 @@ export class Transaction {
      */
     toPlainObject(): IPlainTransactionObject {
         const auth = validateAccountAuthentication(this);
+        if (auth && [this.nonce, this.gasPrice, this.gasLimit].some((value) => value > Number.MAX_SAFE_INTEGER)) {
+            throw new ErrInvalidArgument("Authenticated nonce or gas exceeds JSON safe integer range");
+        }
         const plainObject = {
             nonce: Number(this.nonce),
             value: this.value.toString(),
@@ -197,14 +201,14 @@ export class Transaction {
      */
     static newFromPlainObject(plainObjectTransaction: IPlainTransactionObject): Transaction {
         const auth = plainObjectTransaction.authentication;
-        // Reject mixed fields before permissive hex decoding can turn malformed signatures into empty bytes.
+
         if (
             auth &&
-            (plainObjectTransaction.signature ||
-                plainObjectTransaction.guardianSignature ||
-                plainObjectTransaction.relayerSignature)
+            ![plainObjectTransaction.nonce, plainObjectTransaction.gasPrice, plainObjectTransaction.gasLimit].every(
+                Number.isSafeInteger,
+            )
         ) {
-            throw new ErrInvalidArgument("Unexpected legacy signature on authenticated transaction");
+            throw new ErrInvalidArgument("Invalid authenticated nonce or gas");
         }
         const transaction = new Transaction({
             authentication: auth === undefined ? undefined : fromPlainAuthentication(auth),
@@ -226,7 +230,9 @@ export class Transaction {
             chainID: String(plainObjectTransaction.chainID),
             version: Number(plainObjectTransaction.version),
             options: plainObjectTransaction.options ? Number(plainObjectTransaction.options) : undefined,
-            signature: Buffer.from(plainObjectTransaction.signature || "", "hex"),
+            signature: auth
+                ? decodeAuthenticationHex(plainObjectTransaction.signature)
+                : Buffer.from(plainObjectTransaction.signature || "", "hex"),
             guardianSignature: Buffer.from(plainObjectTransaction.guardianSignature || "", "hex"),
             relayerSignature: Buffer.from(plainObjectTransaction.relayerSignature || "", "hex"),
         });
@@ -243,7 +249,7 @@ export class Transaction {
      */
     toSendable(): any {
         if (this.authentication) {
-            requireAccountSignatures(this.authentication);
+            requireAccountSignatures(this.authentication, this.signature);
         }
         return this.toPlainObject();
     }

@@ -21,7 +21,7 @@ export class ProtoSerializer {
         const protoTransaction = this.convertToProtoMessage(transaction);
         const auth = protoTransaction.Authentication;
         if (auth && options?.omitAuthenticationSignatures) {
-            delete auth.signature;
+            delete protoTransaction.Signature;
             delete auth.possessionSignature;
         }
         const encoded = proto.Transaction.encode(protoTransaction).finish();
@@ -35,12 +35,14 @@ export class ProtoSerializer {
         const proto = require("./compiled").proto;
 
         const auth = validateAccountAuthentication(transaction);
+        // protobufjs accepts decimal strings for uint64. Keep the legacy number encoding unchanged.
+        const uint64 = (value: bigint) => (auth ? value.toString() : Number(value));
         const receiverPubkey = transaction.receiver.getPublicKey();
         const senderPubkey = transaction.sender.getPublicKey();
 
         let protoTransaction = new proto.Transaction({
             // mx-chain-go's serializer handles nonce == 0 differently, thus we treat 0 as "undefined".
-            Nonce: Number(transaction.nonce) ? Number(transaction.nonce) : undefined,
+            Nonce: transaction.nonce ? uint64(transaction.nonce) : undefined,
             Value: this.serializeTransactionValue(transaction.value),
             RcvAddr: receiverPubkey,
             RcvUserName: transaction.receiverUsername
@@ -50,19 +52,18 @@ export class ProtoSerializer {
             SndUserName: transaction.senderUsername
                 ? Buffer.from(transaction.senderUsername).toString("base64")
                 : undefined,
-            GasPrice: auth && !transaction.gasPrice ? undefined : Number(transaction.gasPrice),
-            GasLimit: auth && !transaction.gasLimit ? undefined : Number(transaction.gasLimit),
+            GasPrice: auth && !transaction.gasPrice ? undefined : uint64(transaction.gasPrice),
+            GasLimit: auth && !transaction.gasLimit ? undefined : uint64(transaction.gasLimit),
             Data: transaction.data.length == 0 ? null : transaction.data,
             ChainID: Buffer.from(transaction.chainID),
             Version: transaction.version,
-            Signature: auth ? undefined : transaction.signature,
+            Signature: auth && !transaction.signature.length ? undefined : transaction.signature,
             // protobufjs encodes explicit defaults, while the Go marshaler omits them.
             Authentication: auth && {
                 formatVersion: auth.formatVersion,
-                policyVersion: auth.policyVersion || undefined,
+                policyVersion: auth.policyVersion ? auth.policyVersion.toString() : undefined,
                 schemeID: auth.schemeID,
                 publicKey: auth.publicKey,
-                signature: auth.signature?.length ? auth.signature : undefined,
                 operation: auth.operation,
                 requestedSchemeID: auth.requestedSchemeID || undefined,
                 requestedPublicKey: auth.requestedPublicKey?.length ? auth.requestedPublicKey : undefined,

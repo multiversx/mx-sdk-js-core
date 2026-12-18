@@ -1,5 +1,4 @@
 import { sha3_512 } from "@noble/hashes/sha3.js";
-import BigNumber from "bignumber.js";
 import { Address } from "./address";
 import { ErrInvalidArgument } from "./errors";
 import type { Transaction } from "./transaction";
@@ -9,22 +8,32 @@ export enum AccountOperation {
     Update = 2,
 }
 
-/** Nested protobuf field 18. Byte fields use base64 in plain objects. */
-export interface AccountAuthentication<Bytes = Uint8Array> {
+/** Protobuf field 18. Approval is the transaction's top-level signature. */
+export interface AccountAuthentication<Bytes = Uint8Array, Version = bigint> {
     formatVersion: number;
-    policyVersion: number;
+    policyVersion: Version;
     schemeID: number;
     publicKey: Bytes;
-    signature?: Bytes;
     operation: AccountOperation;
     requestedSchemeID?: number;
     requestedPublicKey?: Bytes;
     possessionSignature?: Bytes;
 }
 
-export type PlainAccountAuthentication = AccountAuthentication<string>;
+export type PlainAccountAuthentication = AccountAuthentication<string, string>;
 
 const maxBytes = 16 * 1024;
+const maxUint64 = (1n << 64n) - 1n;
+const authFields = new Set([
+    "formatVersion",
+    "policyVersion",
+    "schemeID",
+    "publicKey",
+    "operation",
+    "requestedSchemeID",
+    "requestedPublicKey",
+    "possessionSignature",
+]);
 const scope = 1;
 
 function check(valid: boolean, field: string) {
@@ -44,29 +53,35 @@ function checkChain(chainID: string) {
 }
 
 function checkAuthentication(auth: AccountAuthentication) {
+    check(!("signature" in auth), "nested signature");
     check(auth.formatVersion === 1, "format version");
-    check(Number.isSafeInteger(auth.policyVersion) && auth.policyVersion >= 0, "policy version");
+    check(
+        typeof auth.policyVersion === "bigint" && auth.policyVersion >= 0n && auth.policyVersion <= maxUint64,
+        "policy version",
+    );
     checkKey(auth.schemeID, auth.publicKey);
-    for (const signature of [auth.signature, auth.possessionSignature]) {
-        if (signature !== undefined) {
-            check(signature instanceof Uint8Array && signature.length <= maxBytes, "signature");
-        }
+    if (auth.possessionSignature !== undefined) {
+        check(
+            auth.possessionSignature instanceof Uint8Array && auth.possessionSignature.length <= maxBytes,
+            "possession signature",
+        );
     }
     if (auth.operation === AccountOperation.Update) {
+        check(auth.policyVersion < maxUint64, "key update policy version");
         checkKey(auth.requestedSchemeID!, auth.requestedPublicKey!);
     } else {
         check(auth.operation === AccountOperation.Normal, "operation");
         check(
-            (auth.requestedSchemeID ?? 0) === 0 &&
-                !auth.requestedPublicKey?.length &&
-                !auth.possessionSignature?.length,
+            auth.requestedSchemeID === undefined &&
+                auth.requestedPublicKey === undefined &&
+                auth.possessionSignature === undefined,
             "normal operation fields",
         );
     }
 }
 
-export function requireAccountSignatures(auth: AccountAuthentication) {
-    check(!!auth.signature?.length, "approval signature");
+export function requireAccountSignatures(auth: AccountAuthentication, signature: Uint8Array) {
+    check(!!signature?.length, "approval signature");
     if (auth.operation === AccountOperation.Update) {
         check(!!auth.possessionSignature?.length, "possession signature");
     }
@@ -82,12 +97,9 @@ export function validateAccountAuthentication(tx: Transaction) {
 
 export function checkAuthenticatedTransactionFields(tx: Transaction) {
     check(tx.version === 3 && tx.options === 0, "transaction version or options");
+    check(tx.signature instanceof Uint8Array && tx.signature.length <= maxBytes, "approval signature");
     check(
-        !tx.signature.length &&
-            tx.guardian.isEmpty() &&
-            !tx.guardianSignature.length &&
-            tx.relayer.isEmpty() &&
-            !tx.relayerSignature.length,
+        tx.guardian.isEmpty() && !tx.guardianSignature.length && tx.relayer.isEmpty() && !tx.relayerSignature.length,
         "legacy fields",
     );
     check(tx.sender.getPublicKey().length === 32 && tx.receiver.getPublicKey().length === 32, "address");
@@ -95,9 +107,8 @@ export function checkAuthenticatedTransactionFields(tx: Transaction) {
     check(Buffer.byteLength(tx.senderUsername) <= 32 && Buffer.byteLength(tx.receiverUsername) <= 32, "username");
     check(tx.data.length <= 64 * 1024, "data length");
     check(tx.value >= 0n && tx.value < 1n << 256n, "value");
-    // Protobuf silently wraps out-of-range values and the SDK encodes these fields as numbers.
     for (const value of [tx.nonce, tx.gasPrice, tx.gasLimit]) {
-        check(value >= 0n && value <= Number.MAX_SAFE_INTEGER, "nonce or gas range");
+        check(typeof value === "bigint" && value >= 0n && value <= maxUint64, "nonce or gas range");
     }
     if (tx.authentication?.operation === AccountOperation.Update) {
         check(
@@ -112,38 +123,44 @@ export function checkAuthenticatedTransactionFields(tx: Transaction) {
 }
 
 export function toPlainAuthentication(auth: AccountAuthentication): PlainAccountAuthentication {
-    const encode = (bytes?: Uint8Array) => (bytes?.length ? Buffer.from(bytes).toString("base64") : undefined);
+    const encode = (bytes?: Uint8Array) => (bytes?.length ? Buffer.from(bytes).toString("hex") : undefined);
     return {
         formatVersion: auth.formatVersion,
-        policyVersion: auth.policyVersion,
+        policyVersion: auth.policyVersion.toString(),
         schemeID: auth.schemeID,
-        publicKey: Buffer.from(auth.publicKey).toString("base64"),
+        publicKey: Buffer.from(auth.publicKey).toString("hex"),
         operation: auth.operation,
-        signature: encode(auth.signature),
         requestedSchemeID: auth.requestedSchemeID || undefined,
         requestedPublicKey: encode(auth.requestedPublicKey),
         possessionSignature: encode(auth.possessionSignature),
     };
 }
 
+export function decodeAuthenticationHex(text: string = "") {
+    check(
+        typeof text === "string" && text.length <= 2 * maxBytes && text.length % 2 === 0 && /^[0-9a-f]*$/i.test(text),
+        "hex encoding",
+    );
+    return Buffer.from(text, "hex");
+}
+
 export function fromPlainAuthentication(plain: PlainAccountAuthentication): AccountAuthentication {
-    function decode(text: string) {
-        check(typeof text === "string" && text.length <= 4 * Math.ceil(maxBytes / 3), "base64 length");
-        const bytes = Buffer.from(text, "base64");
-        check(bytes.toString("base64") === text, "base64 encoding");
-        return bytes;
-    }
+    check(!!plain && typeof plain === "object" && Object.keys(plain).every((key) => authFields.has(key)), "fields");
+    check(
+        typeof plain.policyVersion === "string" && /^(0|[1-9][0-9]{0,19})$/.test(plain.policyVersion),
+        "policy version",
+    );
     const auth = {
         formatVersion: plain.formatVersion,
-        // The providers' JSON parser wraps even safe 16-digit integers in BigNumber.
-        policyVersion: BigNumber.isBigNumber(plain.policyVersion) ? Number(plain.policyVersion) : plain.policyVersion,
+        policyVersion: BigInt(plain.policyVersion),
         schemeID: plain.schemeID,
-        publicKey: decode(plain.publicKey),
+        publicKey: decodeAuthenticationHex(plain.publicKey),
         operation: plain.operation,
-        signature: plain.signature === undefined ? undefined : decode(plain.signature),
         requestedSchemeID: plain.requestedSchemeID,
-        requestedPublicKey: plain.requestedPublicKey === undefined ? undefined : decode(plain.requestedPublicKey),
-        possessionSignature: plain.possessionSignature === undefined ? undefined : decode(plain.possessionSignature),
+        requestedPublicKey:
+            plain.requestedPublicKey === undefined ? undefined : decodeAuthenticationHex(plain.requestedPublicKey),
+        possessionSignature:
+            plain.possessionSignature === undefined ? undefined : decodeAuthenticationHex(plain.possessionSignature),
     };
     checkAuthentication(auth);
     return auth;

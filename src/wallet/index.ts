@@ -1,3 +1,4 @@
+export * from "./accountSigning";
 export * from "./crypto";
 export * from "./keypair";
 export * from "./mnemonic";

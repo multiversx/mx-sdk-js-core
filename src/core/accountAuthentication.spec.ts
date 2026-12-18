@@ -3,16 +3,17 @@ import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { assert } from "chai";
 import { defaultAxiosConfig } from "../networkProviders/config";
+import { ProxyNetworkProvider } from "../networkProviders/proxyNetworkProvider";
 import { ProtoSerializer } from "../proto";
+// Public fixtures from mx-chain-core-go 036ced87eb2b and mx-chain-go 26268f1e8d5d.
+import { vectors } from "../testdata/account-authentication-v1.json";
+import profiles from "../testdata/account-signatures-v1.json";
 import { AccountOperation, accountSigningMessage, computeAccountKeyCommitment } from "./accountAuthentication";
 import { Address } from "./address";
 import { Transaction } from "./transaction";
 import { TransactionComputer } from "./transactionComputer";
 import { prepareTransactionForBroadcasting, TransactionOnNetwork } from "./transactionOnNetwork";
 
-// Public fixtures from mx-chain-core-go bfc6a9da7491 and mx-chain-go c9c036937fb8.
-const { vectors } = require("../testdata/account-authentication-v1.json");
-const profiles = require("../testdata/account-signatures-v1.json");
 const { proto } = require("../proto/compiled");
 const serializer = new ProtoSerializer();
 const computer = new TransactionComputer();
@@ -36,7 +37,7 @@ function fixture(update: boolean) {
         authentication: update
             ? {
                   formatVersion: 1,
-                  policyVersion: 0,
+                  policyVersion: 0n,
                   operation: AccountOperation.Update,
                   schemeID: 0xffff0001,
                   publicKey: sender.getPublicKey(),
@@ -45,7 +46,7 @@ function fixture(update: boolean) {
               }
             : {
                   formatVersion: 1,
-                  policyVersion: 1,
+                  policyVersion: 1n,
                   operation: AccountOperation.Normal,
                   schemeID: 0xffff0002,
                   publicKey: key,
@@ -63,10 +64,20 @@ describe("account authentication v1", () => {
             assert.equal(hex(signing.approval), vector.approval_hex);
             assert.equal(signing.possession ? hex(signing.possession) : "", vector.possession_hex);
 
-            const signed = proto.Transaction.decode(bytes(vector.signed_wire_hex)).Authentication;
-            tx.authentication!.signature = signed.signature;
+            const signed = proto.Transaction.decode(bytes(vector.signed_wire_hex));
+            tx.signature = signed.Signature;
             if (signing.possession) {
-                tx.authentication!.possessionSignature = signed.possessionSignature;
+                tx.authentication!.possessionSignature = signed.Authentication.possessionSignature;
+                assert.isTrue(ed25519.verify(tx.signature, signing.approval, tx.authentication!.publicKey));
+                assert.isTrue(
+                    secp256k1.verify(
+                        signed.Authentication.possessionSignature,
+                        sha256(signing.possession),
+                        tx.authentication!.requestedPublicKey!,
+                    ),
+                );
+            } else {
+                assert.isTrue(secp256k1.verify(tx.signature, sha256(signing.approval), tx.authentication!.publicKey));
             }
             assert.deepEqual(computer.computeAccountAuthenticationSigningData(tx), signing);
             assert.equal(hex(serializer.serializeTransaction(tx)), vector.signed_wire_hex);
@@ -75,14 +86,31 @@ describe("account authentication v1", () => {
             const restored = Transaction.newFromPlainObject(plain);
             assert.equal(hex(serializer.serializeTransaction(restored)), vector.signed_wire_hex);
             const broadcast = JSON.parse(JSON.stringify(prepareTransactionForBroadcasting(tx)));
-            assert.notProperty(broadcast, "signature");
-            assert.equal(broadcast.authentication.signature, Buffer.from(signed.signature).toString("base64"));
+            assert.equal(broadcast.signature, hex(signed.Signature));
+            assert.notProperty(broadcast.authentication, "signature");
+            assert.equal(broadcast.authentication.publicKey, hex(signed.Authentication.publicKey));
+            assert.strictEqual(broadcast.authentication.policyVersion, signing.possession ? "0" : "1");
+            if (signing.possession) {
+                assert.equal(
+                    broadcast.authentication.requestedPublicKey,
+                    hex(signed.Authentication.requestedPublicKey),
+                );
+                assert.equal(
+                    broadcast.authentication.possessionSignature,
+                    hex(signed.Authentication.possessionSignature),
+                );
+            } else {
+                assert.notProperty(broadcast.authentication, "requestedSchemeID");
+                assert.notProperty(broadcast.authentication, "requestedPublicKey");
+                assert.notProperty(broadcast.authentication, "possessionSignature");
+            }
             for (const parse of [
                 TransactionOnNetwork.fromApiHttpResponse,
                 TransactionOnNetwork.fromProxyHttpResponse,
             ]) {
                 const fetched = parse.call(TransactionOnNetwork, "hash", broadcast);
                 assert.deepEqual(fetched.authentication, restored.authentication);
+                assert.deepEqual(fetched.signature, restored.signature);
             }
         });
     }
@@ -98,7 +126,11 @@ describe("account authentication v1", () => {
             assert.equal(hex(commitment), key.commitment_hex);
         }
         for (const profile of profiles.signatures) {
-            const message = accountSigningMessage(profile.scheme, profile.role, bytes(profiles.intent_digest_hex));
+            const { role } = profile;
+            if (role !== 1 && role !== 2) {
+                throw new Error(`Invalid signature role in fixture: ${role}`);
+            }
+            const message = accountSigningMessage(profile.scheme, role, bytes(profiles.intent_digest_hex));
             assert.equal(hex(message), profile.message_hex);
             const signature = bytes(profile.signature_hex);
             const key = bytes(profile.public_key_hex);
@@ -113,8 +145,9 @@ describe("account authentication v1", () => {
 
     it("preserves policy version precision in protobuf, plain objects and provider JSON", () => {
         const tx = fixture(false);
-        tx.authentication!.policyVersion = Number.MAX_SAFE_INTEGER;
-        tx.authentication!.signature = Uint8Array.of(42);
+        const max = (1n << 64n) - 1n;
+        tx.authentication!.policyVersion = max;
+        tx.signature = Uint8Array.of(42);
         const wire = serializer.serializeTransaction(tx);
         const decoded = proto.Transaction.decode(wire);
         assert.equal(decoded.Authentication.policyVersion.toString(), tx.authentication!.policyVersion.toString());
@@ -125,10 +158,77 @@ describe("account authentication v1", () => {
             wire,
         );
         const json = JSON.stringify(prepareTransactionForBroadcasting(tx));
-        assert.strictEqual(JSON.parse(json).authentication.policyVersion, Number.MAX_SAFE_INTEGER);
+        assert.strictEqual(JSON.parse(json).authentication.policyVersion, max.toString());
         const result = TransactionOnNetwork.fromApiHttpResponse("hash", defaultAxiosConfig.transformResponse[0](json));
         assert.equal(result.nonce, tx.nonce);
-        assert.strictEqual(result.authentication!.policyVersion, Number.MAX_SAFE_INTEGER);
+        assert.strictEqual(result.authentication!.policyVersion, max);
+    });
+
+    it("preserves uint64 nonce and gas in protobuf and refuses lossy JSON conversion", () => {
+        const tx = fixture(false);
+        tx.nonce = (1n << 53n) + 1n;
+        tx.gasLimit = (1n << 64n) - 1n;
+        tx.gasPrice = tx.gasLimit - 1n;
+        const decoded = proto.Transaction.decode(serializer.serializeTransaction(tx));
+        assert.equal(decoded.Nonce.toString(), tx.nonce.toString());
+        assert.equal(decoded.GasLimit.toString(), tx.gasLimit.toString());
+        assert.equal(decoded.GasPrice.toString(), tx.gasPrice.toString());
+        assert.throws(() => tx.toPlainObject(), /safe integer/);
+        const plain = fixture(false).toPlainObject();
+        assert.throws(() => Transaction.newFromPlainObject({ ...plain, nonce: 2 ** 53 }), /nonce/);
+    });
+
+    it("rejects noncanonical policy versions and fields forbidden by the node decoder", () => {
+        const plain = fixture(false).toPlainObject();
+        for (const policyVersion of [null, 1, "", "01", "-1", "+1", "1.0", " 1", "18446744073709551616"]) {
+            const authentication = { ...plain.authentication!, policyVersion } as any;
+            assert.throws(() => Transaction.newFromPlainObject({ ...plain, authentication }), /policy version/);
+        }
+        for (const fields of [
+            { signature: "aa" },
+            { unknown: true },
+            { requestedSchemeID: 0 },
+            { requestedPublicKey: "" },
+            { possessionSignature: "" },
+        ]) {
+            const authentication = { ...plain.authentication!, ...fields };
+            assert.throws(() => Transaction.newFromPlainObject({ ...plain, authentication }), /authentication/);
+        }
+        const update = fixture(true);
+        update.authentication!.policyVersion = (1n << 64n) - 1n;
+        assert.throws(() => computer.computeAccountAuthenticationSigningData(update), /policy version/);
+    });
+
+    it("validates hex before decoding keys, approvals and proofs", () => {
+        const plain = fixture(true).toPlainObject();
+        for (const invalid of ["a", "abzz", "AQ==", "aa".repeat(16385)]) {
+            assert.throws(() => Transaction.newFromPlainObject({ ...plain, signature: invalid }), /hex/);
+            for (const field of ["publicKey", "requestedPublicKey", "possessionSignature"]) {
+                const authentication = { ...plain.authentication!, [field]: invalid };
+                assert.throws(() => Transaction.newFromPlainObject({ ...plain, authentication }), /hex/);
+            }
+        }
+        const tx = Transaction.newFromPlainObject({ ...plain, signature: "AB".repeat(16384) });
+        assert.equal(tx.signature.length, 16384);
+        assert.equal(tx.signature[0], 0xab);
+    });
+
+    it("sends the signed transaction unchanged to the cost endpoint, including nonce zero", async () => {
+        const tx = fixture(true);
+        tx.nonce = 0n;
+        tx.signature = Uint8Array.of(0xab);
+        tx.authentication!.possessionSignature = Uint8Array.of(0xcd);
+        const expected = tx.toSendable();
+        const provider = new ProxyNetworkProvider("http://localhost", { clientName: "sdk-tests" });
+        provider.doPostGeneric = async (url, body) => {
+            assert.equal(url, "transaction/cost");
+            assert.deepEqual(body, expected);
+            return { txGasUnits: 123 };
+        };
+        assert.equal((await provider.estimateTransactionCost(tx)).gasLimit, 123);
+        const simulated = TransactionOnNetwork.fromSimulateResponse(tx, {});
+        assert.deepEqual(simulated.signature, tx.signature);
+        assert.deepEqual(simulated.authentication, tx.authentication);
     });
 
     it("omits zero protobuf fields and binds both signing roles to the requested key", () => {
@@ -149,7 +249,7 @@ describe("account authentication v1", () => {
     it("keeps nonce and gas fields numeric in plain and broadcast transactions", () => {
         const tx = fixture(false);
         tx.nonce = tx.gasPrice = tx.gasLimit = BigInt(Number.MAX_SAFE_INTEGER);
-        tx.authentication!.signature = Uint8Array.of(42);
+        tx.signature = Uint8Array.of(42);
         for (const plain of [tx.toPlainObject(), prepareTransactionForBroadcasting(tx)]) {
             assert.strictEqual(plain.nonce, Number.MAX_SAFE_INTEGER);
             assert.strictEqual(plain.gasPrice, Number.MAX_SAFE_INTEGER);
@@ -173,7 +273,7 @@ describe("account authentication v1", () => {
         assert.throws(() => computer.computeHashForSigning(tx), /computeAccountAuthenticationSigningData/);
         assert.throws(() => computer.computeBytesForVerifying(tx), /computeAccountAuthenticationSigningData/);
         assert.throws(() => prepareTransactionForBroadcasting(tx), /approval/);
-        tx.authentication!.signature = Uint8Array.of(1);
+        tx.signature = Uint8Array.of(1);
         assert.throws(() => tx.toSendable(), /possession/);
     });
 
@@ -181,7 +281,7 @@ describe("account authentication v1", () => {
         const plain = fixture(true).toPlainObject();
         const tx = Transaction.newFromPlainObject(plain);
         assert.throws(() => TransactionOnNetwork.fromApiHttpResponse("hash", plain), /approval/);
-        tx.authentication!.signature = Uint8Array.of(1);
+        tx.signature = Uint8Array.of(1);
         tx.authentication!.possessionSignature = Uint8Array.of(2);
         tx.value = 1n;
         assert.throws(() => tx.toSendable(), /key update/);
@@ -194,7 +294,9 @@ describe("account authentication v1", () => {
         for (const fields of [
             { version: 2 },
             { options: 1 },
-            { signature: Uint8Array.of(1) },
+            { signature: Buffer.alloc(16385) },
+            { guardianSignature: Uint8Array.of(1) },
+            { relayerSignature: Uint8Array.of(1) },
             { guardian: fixture(false).sender },
             { relayer: fixture(false).sender },
             { chainID: "x".repeat(33) },
@@ -212,13 +314,14 @@ describe("account authentication v1", () => {
             { operation: 0 },
             { schemeID: 0 },
             { schemeID: 2 ** 32 },
-            { policyVersion: -1 },
+            { policyVersion: -1n },
+            { policyVersion: 1n << 64n },
             { policyVersion: 1.5 },
             { policyVersion: Number.MAX_SAFE_INTEGER + 1 },
             { policyVersion: "1" },
             { formatVersion: 2 },
             { publicKey: Buffer.alloc(0) },
-            { signature: Buffer.alloc(16385) },
+            { signature: Uint8Array.of(1) },
             { requestedSchemeID: 1 },
             { possessionSignature: Uint8Array.of(1) },
         ]) {
@@ -236,6 +339,6 @@ describe("account authentication v1", () => {
         }
         const plain = fixture(true).toPlainObject();
         plain.authentication!.publicKey = "!!!!";
-        assert.throws(() => Transaction.newFromPlainObject(plain), /base64/);
+        assert.throws(() => Transaction.newFromPlainObject(plain), /hex/);
     });
 });

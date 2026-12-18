@@ -830,7 +830,6 @@
              * @property {number|Long|null} [policyVersion] AccountAuthentication policyVersion
              * @property {number|null} [schemeID] AccountAuthentication schemeID
              * @property {Uint8Array|null} [publicKey] AccountAuthentication publicKey
-             * @property {Uint8Array|null} [signature] AccountAuthentication signature
              * @property {number|null} [operation] AccountAuthentication operation
              * @property {number|null} [requestedSchemeID] AccountAuthentication requestedSchemeID
              * @property {Uint8Array|null} [requestedPublicKey] AccountAuthentication requestedPublicKey
@@ -883,14 +882,6 @@
              * @instance
              */
             AccountAuthentication.prototype.publicKey = $util.newBuffer([]);
-    
-            /**
-             * AccountAuthentication signature.
-             * @member {Uint8Array} signature
-             * @memberof proto.AccountAuthentication
-             * @instance
-             */
-            AccountAuthentication.prototype.signature = $util.newBuffer([]);
     
             /**
              * AccountAuthentication operation.
@@ -960,16 +951,14 @@
                     writer.uint32(/* id 3, wireType 0 =*/24).uint32(message.schemeID);
                 if (message.publicKey != null && Object.hasOwnProperty.call(message, "publicKey"))
                     writer.uint32(/* id 4, wireType 2 =*/34).bytes(message.publicKey);
-                if (message.signature != null && Object.hasOwnProperty.call(message, "signature"))
-                    writer.uint32(/* id 5, wireType 2 =*/42).bytes(message.signature);
                 if (message.operation != null && Object.hasOwnProperty.call(message, "operation"))
-                    writer.uint32(/* id 6, wireType 0 =*/48).uint32(message.operation);
+                    writer.uint32(/* id 5, wireType 0 =*/40).uint32(message.operation);
                 if (message.requestedSchemeID != null && Object.hasOwnProperty.call(message, "requestedSchemeID"))
-                    writer.uint32(/* id 7, wireType 0 =*/56).uint32(message.requestedSchemeID);
+                    writer.uint32(/* id 6, wireType 0 =*/48).uint32(message.requestedSchemeID);
                 if (message.requestedPublicKey != null && Object.hasOwnProperty.call(message, "requestedPublicKey"))
-                    writer.uint32(/* id 8, wireType 2 =*/66).bytes(message.requestedPublicKey);
+                    writer.uint32(/* id 7, wireType 2 =*/58).bytes(message.requestedPublicKey);
                 if (message.possessionSignature != null && Object.hasOwnProperty.call(message, "possessionSignature"))
-                    writer.uint32(/* id 9, wireType 2 =*/74).bytes(message.possessionSignature);
+                    writer.uint32(/* id 8, wireType 2 =*/66).bytes(message.possessionSignature);
                 return writer;
             };
     
@@ -1037,22 +1026,18 @@
                             break;
                         }
                     case 5: {
-                            message.signature = reader.bytes();
-                            break;
-                        }
-                    case 6: {
                             message.operation = reader.uint32();
                             break;
                         }
-                    case 7: {
+                    case 6: {
                             message.requestedSchemeID = reader.uint32();
                             break;
                         }
-                    case 8: {
+                    case 7: {
                             message.requestedPublicKey = reader.bytes();
                             break;
                         }
-                    case 9: {
+                    case 8: {
                             message.possessionSignature = reader.bytes();
                             break;
                         }
@@ -1112,9 +1097,6 @@
                 if (message.publicKey != null && Object.hasOwnProperty.call(message, "publicKey"))
                     if (!(message.publicKey && typeof message.publicKey.length === "number" || $util.isString(message.publicKey)))
                         return "publicKey: buffer expected";
-                if (message.signature != null && Object.hasOwnProperty.call(message, "signature"))
-                    if (!(message.signature && typeof message.signature.length === "number" || $util.isString(message.signature)))
-                        return "signature: buffer expected";
                 if (message.operation != null && Object.hasOwnProperty.call(message, "operation"))
                     if (!$util.isInteger(message.operation))
                         return "operation: integer expected";
@@ -1166,11 +1148,6 @@
                         $util.base64.decode(object.publicKey, message.publicKey = $util.newBuffer($util.base64.length(object.publicKey)), 0);
                     else if (object.publicKey.length >= 0)
                         message.publicKey = object.publicKey;
-                if (object.signature != null)
-                    if (typeof object.signature === "string")
-                        $util.base64.decode(object.signature, message.signature = $util.newBuffer($util.base64.length(object.signature)), 0);
-                    else if (object.signature.length >= 0)
-                        message.signature = object.signature;
                 if (object.operation != null)
                     message.operation = object.operation >>> 0;
                 if (object.requestedSchemeID != null)
@@ -1220,13 +1197,6 @@
                         if (options.bytes !== Array)
                             object.publicKey = $util.newBuffer(object.publicKey);
                     }
-                    if (options.bytes === String)
-                        object.signature = "";
-                    else {
-                        object.signature = [];
-                        if (options.bytes !== Array)
-                            object.signature = $util.newBuffer(object.signature);
-                    }
                     object.operation = 0;
                     object.requestedSchemeID = 0;
                     if (options.bytes === String)
@@ -1257,8 +1227,6 @@
                     object.schemeID = message.schemeID;
                 if (message.publicKey != null && Object.hasOwnProperty.call(message, "publicKey"))
                     object.publicKey = options.bytes === String ? $util.base64.encode(message.publicKey, 0, message.publicKey.length) : options.bytes === Array ? Array.prototype.slice.call(message.publicKey) : message.publicKey;
-                if (message.signature != null && Object.hasOwnProperty.call(message, "signature"))
-                    object.signature = options.bytes === String ? $util.base64.encode(message.signature, 0, message.signature.length) : options.bytes === Array ? Array.prototype.slice.call(message.signature) : message.signature;
                 if (message.operation != null && Object.hasOwnProperty.call(message, "operation"))
                     object.operation = message.operation;
                 if (message.requestedSchemeID != null && Object.hasOwnProperty.call(message, "requestedSchemeID"))

@@ -1,4 +1,4 @@
-import scryptsy from "scryptsy";
+import { scrypt } from "@noble/hashes/scrypt";
 
 export class ScryptKeyDerivationParams {
   /**
@@ -31,6 +31,6 @@ export class ScryptKeyDerivationParams {
    *  - 350-360 ms in browser (Firefox), on a i3-8100 CPU @ 3.60GHz
    */
   public generateDerivedKey(password: Buffer, salt: Buffer): Buffer {
-    return scryptsy(password, salt, this.n, this.r, this.p, this.dklen);
+    return Buffer.from(scrypt(password, salt, { N: this.n, r: this.r, p: this.p, dkLen: this.dklen }));
   }
 }
